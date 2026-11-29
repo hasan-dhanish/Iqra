@@ -9,6 +9,8 @@ import {
   Library,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Send,
   Sparkles,
   Sun,
@@ -53,6 +55,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { currentUser, signOut } = useLdoi();
   const battery = useBatteryStatus();
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('iqra_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      const next = !c;
+      try {
+        localStorage.setItem('iqra_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [spideyStage, setSpideyStage] = useState<'idle' | 'intro' | 'chat'>('idle');
   const spideyTimerRef = useRef<number | null>(null);
 
@@ -81,24 +101,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`no-print relative z-30 w-full md:w-64 md:my-4 md:ml-4 md:h-[calc(100dvh-2rem)] md:sticky md:top-4 shrink-0 bg-white/70 backdrop-blur-2xl border-b md:border md:rounded-2xl flex flex-col justify-between overflow-visible ${darkMode
+      className={`no-print relative z-30 w-full ${
+        collapsed ? 'md:w-[72px]' : 'md:w-64'
+      } md:my-4 md:ml-4 md:h-[calc(100dvh-2rem)] md:sticky md:top-4 shrink-0 bg-white/70 backdrop-blur-2xl border-b md:border md:rounded-2xl flex flex-col justify-between overflow-visible transition-all duration-200 ${darkMode
         ? 'md:border-white/10 md:shadow-[0_20px_48px_rgba(0,0,0,0.45)]'
         : 'border-white/60 md:border-[#E4E2DC] md:shadow-[0_18px_42px_rgba(24,24,27,0.10)]'
         }`}
     >
       <div>
         {/* Brand Header */}
-        <div className="p-4 border-b border-[#E2E0D8] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <LdoiLogo size={36} />
-            <div>
-              <div className="text-sm font-bold text-[#1C1C1E] leading-tight">
-                Iqra Desk
+        <div className={`${collapsed ? 'p-3' : 'p-4'} border-b border-[#E2E0D8] flex items-center justify-between gap-2`}>
+          <div className="flex items-center gap-3 min-w-0">
+            <LdoiLogo size={collapsed ? 30 : 36} />
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#1C1C1E] leading-tight truncate">
+                  Iqra Desk
+                </div>
+                <div className="text-[11px] font-medium text-[#8E8E93] truncate">
+                  Shajitha&apos;s Study Space
+                </div>
               </div>
-              <div className="text-[11px] font-medium text-[#8E8E93]">
-                Shajitha&apos;s Study Space
-              </div>
-            </div>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             {battery.supported && battery.pct !== null && (
@@ -120,13 +144,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {battery.pct}%
               </span>
             )}
+            {!collapsed && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                className="ios-press p-1.5 rounded-lg border border-[#E2E0D8] text-[#52525B] hover:text-[#1C1C1E]"
+              >
+                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+            )}
             <button
               type="button"
-              onClick={onToggleDarkMode}
-              title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="ios-press p-1.5 rounded-lg border border-[#E2E0D8] text-[#52525B] hover:text-[#1C1C1E]"
+              onClick={toggleCollapsed}
+              title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+              className="hidden md:inline-flex ios-press p-1.5 rounded-lg border border-[#E2E0D8] text-[#52525B] hover:text-[#1C1C1E]"
             >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              {collapsed ? (
+                <PanelLeftOpen className="w-3.5 h-3.5" />
+              ) : (
+                <PanelLeftClose className="w-3.5 h-3.5" />
+              )}
             </button>
             <button
               type="button"
@@ -157,14 +195,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     : undefined
                 }
-                className={`relative ios-press flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all ${active
+                className={`relative ios-press flex items-center ${
+                  collapsed ? 'md:justify-center md:px-2' : 'gap-2.5 px-2.5'
+                } py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all ${active
                   ? 'shadow-2xs text-[#1C1C1E]'
                   : darkMode
                     ? 'border-transparent text-zinc-300 hover:bg-white/10 hover:text-white'
                     : 'border-transparent text-[#3A3A3C] hover:bg-[#E4E0D5] hover:text-[#18181B]'
                   }`}
+                title={collapsed ? item.label : undefined}
               >
-                {active && (
+                {active && !collapsed && (
                   <img
                     key={activeTab}
                     src="/mascot-tab.png"
@@ -179,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   <Icon className="w-3.5 h-3.5" />
                 </span>
-                <span>{item.label}</span>
+                <span className={collapsed ? 'md:hidden' : ''}>{item.label}</span>
               </button>
             );
           })}
@@ -193,123 +234,146 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={handleSpideyClick}
             title="Click to summon Spidey AI Study Buddy"
-            className="hidden md:block absolute -top-8.5 left-2 h-9 cursor-pointer transition-transform hover:scale-110 focus:outline-none z-20"
+            className={`hidden md:block absolute ${
+              collapsed
+                ? '-top-10 left-1/2 -translate-x-1/2 w-11 h-11'
+                : '-top-8.5 left-2 h-9'
+            } cursor-pointer transition-transform hover:scale-110 focus:outline-none z-20`}
           >
             <img
-              src="/spiderman-badge.png"
+              src={collapsed ? '/fiderman-collapsed.png' : '/spiderman-badge.png'}
               alt="Spidey AI Mascot"
-              className="h-9 w-auto drop-shadow-sm select-none"
+              className={`${
+                collapsed ? 'w-11 h-11 object-contain' : 'h-9 w-auto'
+              } drop-shadow-sm select-none`}
             />
           </button>
         )}
 
         {/* Stage 1: Spiderman (1) Intro Pop-up */}
         {spideyStage === 'intro' && (
-          <div className="hidden md:block absolute -top-24 left-2 z-30 pointer-events-none bunny-jump-up">
+          <div
+            className={`hidden md:block absolute ${
+              collapsed ? '-top-16 left-1/2 -translate-x-1/2 w-16' : '-top-24 left-2'
+            } z-30 pointer-events-none bunny-jump-up`}
+          >
             <img
               src="/spiderman-wave.png"
               alt="Spidey AI arriving"
-              className="h-24 w-auto drop-shadow-lg select-none"
+              className={`${
+                collapsed ? 'w-16 h-16 object-contain' : 'h-24 w-auto'
+              } drop-shadow-lg select-none`}
             />
           </div>
         )}
 
-        {/* Stage 2: Spiderman (3) Mascot in place + Active AI Chatbot Popover */}
+        {/* Stage 2: Spiderman (3) Mascot in place + Active AI Chatbot Panel */}
         {spideyStage === 'chat' && (
           <>
             <button
               type="button"
               onClick={closeSpidey}
               title="Close Spidey AI"
-              className="hidden md:block absolute -top-20 left-2 z-30 cursor-pointer focus:outline-none"
+              className={`hidden md:block absolute ${
+                collapsed ? '-top-14 left-1/2 -translate-x-1/2 w-14' : '-top-20 left-2'
+              } z-30 cursor-pointer focus:outline-none`}
             >
               <img
                 src="/spiderman-chat.png"
                 alt="Spidey AI"
-                className="h-20 w-auto drop-shadow-lg select-none"
+                className={`${
+                  collapsed ? 'w-14 h-14 object-contain' : 'h-20 w-auto'
+                } drop-shadow-lg select-none`}
               />
             </button>
 
-            <div className="fixed bottom-20 left-4 md:absolute md:bottom-[76px] md:left-[94px] z-50 w-72 sm:w-80 spidey-chat-card rounded-2xl p-4 shadow-2xl animate-workspace-enter">
-            <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#E2E0D8]/70">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/spiderman-chat.png"
-                  alt="Spidey AI"
-                  className="h-12 w-auto drop-shadow-sm select-none shrink-0"
-                />
-                <div>
-                  <div className="text-xs font-bold text-[#1C1C1E] flex items-center gap-1">
-                    Spidey AI
-                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[#9B5B76]/15 text-[#9B5B76]">
-                      Soon
-                    </span>
+            <div
+              className={`fixed bottom-20 left-4 md:absolute md:bottom-[76px] ${
+                collapsed ? 'md:left-[88px]' : 'md:left-[94px]'
+              } z-50 w-72 sm:w-80 spidey-chat-card rounded-2xl p-4 shadow-2xl animate-workspace-enter`}
+            >
+              <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#E2E0D8]/70">
+                <div className="flex items-center gap-2.5">
+                  <img
+                    src="/spiderman-chat.png"
+                    alt="Spidey AI"
+                    className="h-12 w-auto drop-shadow-sm select-none shrink-0"
+                  />
+                  <div>
+                    <div className="text-xs font-bold text-[#1C1C1E] flex items-center gap-1">
+                      Spidey AI
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-[#9B5B76]/15 text-[#9B5B76]">
+                        Soon
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#8E8E93]">Iqra Desk Study Buddy</div>
                   </div>
-                  <div className="text-[10px] text-[#8E8E93]">Iqra Desk Study Buddy</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeSpidey}
+                  className="p-1 rounded-lg text-[#8E8E93] hover:text-[#1C1C1E]"
+                  title="Close"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="py-3 space-y-2.5">
+                <div className="p-2.5 rounded-xl bg-black/5 text-xs text-[#3A3A3C] leading-relaxed">
+                  Hey {currentUser?.name ?? 'Shajitha'}! Soon I&apos;ll help you summarize notes, quiz your syllabus, and plan exam prep.
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {['Summarize syllabus', 'Quiz me', 'Plan today'].map((chip) => (
+                    <span
+                      key={chip}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full border border-[#E2E0D8] text-[#6E6E73]"
+                    >
+                      <Sparkles className="w-2.5 h-2.5 text-[#9B5B76]" />
+                      {chip}
+                    </span>
+                  ))}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={closeSpidey}
-                className="p-1 rounded-lg text-[#8E8E93] hover:text-[#1C1C1E]"
-                title="Close"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
 
-            <div className="py-3 space-y-2.5">
-              <div className="p-2.5 rounded-xl bg-black/5 text-xs text-[#3A3A3C] leading-relaxed">
-                Hey {currentUser?.name ?? 'Shajitha'}! Soon I&apos;ll help you summarize notes, quiz your syllabus, and plan exam prep.
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {['Summarize syllabus', 'Quiz me', 'Plan today'].map((chip) => (
-                  <span
-                    key={chip}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-1 rounded-full border border-[#E2E0D8] text-[#6E6E73]"
-                  >
-                    <Sparkles className="w-2.5 h-2.5 text-[#9B5B76]" />
-                    {chip}
-                  </span>
-                ))}
+              <div className="relative flex items-center pt-1">
+                <input
+                  type="text"
+                  disabled
+                  placeholder="AI integration coming soon..."
+                  className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-[#E2E0D8] bg-white/50 opacity-75 cursor-not-allowed"
+                />
+                <button
+                  type="button"
+                  disabled
+                  className="absolute right-1.5 w-6 h-6 rounded-lg bg-[#9B5B76]/60 text-white flex items-center justify-center cursor-not-allowed"
+                >
+                  <Send className="w-3 h-3" />
+                </button>
               </div>
             </div>
-
-            <div className="relative flex items-center pt-1">
-              <input
-                type="text"
-                disabled
-                placeholder="AI integration coming soon..."
-                className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-[#E2E0D8] bg-white/50 opacity-75 cursor-not-allowed"
-              />
-              <button
-                type="button"
-                disabled
-                className="absolute right-1.5 w-6 h-6 rounded-lg bg-[#9B5B76]/60 text-white flex items-center justify-center cursor-not-allowed"
-              >
-                <Send className="w-3 h-3" />
-              </button>
-            </div>
-          </div>
           </>
         )}
 
-        <div className="flex items-center justify-between px-2 py-1.5">
+        <div className={`flex items-center ${collapsed ? 'flex-col gap-2 py-1' : 'justify-between px-2 py-1.5'}`}>
           <div className="flex items-center gap-2 min-w-0">
             <span
               className="w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold text-white shrink-0"
               style={{
                 backgroundColor: currentUser ? getMemberColor(currentUser.name) : '#007AFF',
               }}
+              title={currentUser?.name}
             >
               {currentUser ? getMemberInitials(currentUser.name) : 'LD'}
             </span>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[#1C1C1E] truncate">
-                {currentUser?.name}
+            {!collapsed && (
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#1C1C1E] truncate">
+                  {currentUser?.name}
+                </div>
+                <div className="text-[10px] text-[#8E8E93] truncate">{currentUser?.email}</div>
               </div>
-              <div className="text-[10px] text-[#8E8E93] truncate">{currentUser?.email}</div>
-            </div>
+            )}
           </div>
           <button
             type="button"
@@ -322,7 +386,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Live System Battery Bar */}
-        {battery.supported && battery.pct !== null && (
+        {!collapsed && battery.supported && battery.pct !== null && (
           <div className="mt-2 px-2 py-1.5 rounded-xl bg-black/[0.04] space-y-1">
             <div className="flex items-center justify-between text-[10px] font-semibold">
               <span className="inline-flex items-center gap-1 text-[#6E6E73]">
