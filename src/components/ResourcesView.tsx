@@ -39,7 +39,9 @@ import {
   requestDriveToken,
   saveGoogleClientId,
   trashDriveFile,
+  trySilentDriveToken,
   uploadToDrive,
+  wasDriveConnected,
   type DriveFileItem,
 } from '../lib/googleDrive';
 
@@ -122,6 +124,13 @@ export const ResourcesView: React.FC = () => {
   useEffect(() => {
     if (driveToken) {
       void loadDriveFolder(driveToken);
+      return;
+    }
+    const cid = getGoogleClientId();
+    if (cid && wasDriveConnected()) {
+      void trySilentDriveToken(cid).then((t) => {
+        if (t) setDriveToken(t);
+      });
     }
   }, [driveToken, loadDriveFolder]);
 
@@ -200,7 +209,7 @@ export const ResourcesView: React.FC = () => {
   };
 
   const handleDisconnectDrive = () => {
-    clearDriveToken();
+    clearDriveToken(true);
     setDriveToken(null);
     setDriveFolderId(null);
     setDriveFiles([]);

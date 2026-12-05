@@ -12,6 +12,7 @@ export interface DriveFileItem {
 
 const TOKEN_STORAGE_KEY = 'iqra_gdrive_token_v1';
 const CLIENT_ID_STORAGE_KEY = 'iqra_gdrive_client_id_v1';
+const DRIVE_CONNECTED_KEY = 'iqra_gdrive_connected_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
 const FOLDER_NAME = 'Iqra Desk';
 
@@ -64,22 +65,34 @@ export function saveGoogleClientId(clientId: string): void {
 
 export function getCachedDriveToken(): string | null {
   try {
-    const raw = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredToken;
     if (parsed.accessToken && Date.now() < parsed.expiresAt - 30_000) {
       return parsed.accessToken;
     }
-    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     return null;
   } catch {
     return null;
   }
 }
 
-export function clearDriveToken(): void {
+export function wasDriveConnected(): boolean {
   try {
+    return localStorage.getItem(DRIVE_CONNECTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearDriveToken(explicitDisconnect = false): void {
+  try {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    if (explicitDisconnect) {
+      localStorage.removeItem(DRIVE_CONNECTED_KEY);
+    }
   } catch {
     // ignore
   }
@@ -102,13 +115,14 @@ export function requestDriveToken(clientId: string): Promise<string> {
         }
         const expiresInMs = (resp.expires_in ?? 3600) * 1000;
         try {
-          sessionStorage.setItem(
+          localStorage.setItem(
             TOKEN_STORAGE_KEY,
             JSON.stringify({
               accessToken: resp.access_token,
               expiresAt: Date.now() + expiresInMs,
             } satisfies StoredToken)
           );
+          localStorage.setItem(DRIVE_CONNECTED_KEY, '1');
         } catch {
           // ignore
         }
@@ -116,6 +130,51 @@ export function requestDriveToken(clientId: string): Promise<string> {
       },
     });
     client.requestAccessToken({ prompt: '' });
+  });
+}
+
+export async function trySilentDriveToken(clientId: string): Promise<string | null> {
+  const cached = getCachedDriveToken();
+  if (cached) return cached;
+  if (!clientId) return null;
+
+  // Wait up to 2.5s for Google GIS script to finish loading on page boot
+  for (let i = 0; i < 10 && !window.google?.accounts?.oauth2; i++) {
+    await new Promise((r) => window.setTimeout(r, 250));
+  }
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const client = oauth2.initTokenClient({
+        client_id: clientId,
+        scope: DRIVE_SCOPE,
+        callback: (resp) => {
+          if (resp.error || !resp.access_token) {
+            resolve(null);
+            return;
+          }
+          const expiresInMs = (resp.expires_in ?? 3600) * 1000;
+          try {
+            localStorage.setItem(
+              TOKEN_STORAGE_KEY,
+              JSON.stringify({
+                accessToken: resp.access_token,
+                expiresAt: Date.now() + expiresInMs,
+              } satisfies StoredToken)
+            );
+            localStorage.setItem(DRIVE_CONNECTED_KEY, '1');
+          } catch {
+            // ignore
+          }
+          resolve(resp.access_token);
+        },
+      });
+      client.requestAccessToken({ prompt: 'none' });
+    } catch {
+      resolve(null);
+    }
   });
 }
 
