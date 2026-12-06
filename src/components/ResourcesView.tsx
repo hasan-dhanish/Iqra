@@ -35,6 +35,7 @@ import {
   isEditableGoogleFile,
   listDriveFiles,
   moveDriveFileToFolder,
+  refreshDriveTokenSilently,
   renameDriveFile,
   requestDriveToken,
   saveGoogleClientId,
@@ -122,7 +123,11 @@ export const ResourcesView: React.FC = () => {
   useEffect(() => {
     if (driveToken) {
       void loadDriveFolder(driveToken);
+      return;
     }
+    void refreshDriveTokenSilently(getGoogleClientId()).then((t) => {
+      if (t) setDriveToken(t);
+    });
   }, [driveToken, loadDriveFolder]);
 
   const handleOpenSubfolder = (folder: DriveFileItem) => {

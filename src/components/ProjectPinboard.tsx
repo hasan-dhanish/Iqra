@@ -46,6 +46,7 @@ import {
   getDriveEmbedUrl,
   getGoogleClientId,
   listDriveFiles,
+  refreshDriveTokenSilently,
   requestDriveToken,
   uploadToDrive,
   type DriveFileItem,
@@ -1225,6 +1226,13 @@ export const ProjectPinboard: React.FC<ProjectPinboardProps> = ({ project }) => 
 
   const [importSource, setImportSource] = useState<'notebooks' | 'drive'>('notebooks');
   const [matrixDriveToken, setMatrixDriveToken] = useState<string | null>(() => getCachedDriveToken());
+
+  useEffect(() => {
+    if (matrixDriveToken) return;
+    void refreshDriveTokenSilently(getGoogleClientId()).then((t) => {
+      if (t) setMatrixDriveToken(t);
+    });
+  }, [matrixDriveToken]);
   const [matrixDriveFiles, setMatrixDriveFiles] = useState<DriveFileItem[]>([]);
   const [matrixDriveLoading, setMatrixDriveLoading] = useState(false);
   const [selectedDriveIds, setSelectedDriveIds] = useState<Set<string>>(() => new Set());

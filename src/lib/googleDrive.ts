@@ -11,6 +11,7 @@ export interface DriveFileItem {
 }
 
 const TOKEN_STORAGE_KEY = 'iqra_gdrive_token_v1';
+const REFRESH_TOKEN_STORAGE_KEY = 'iqra_gdrive_refresh_token_v1';
 const CLIENT_ID_STORAGE_KEY = 'iqra_gdrive_client_id_v1';
 const DRIVE_CONNECTED_KEY = 'iqra_gdrive_connected_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
@@ -36,6 +37,16 @@ declare global {
             }) => void;
           }) => {
             requestAccessToken: (opts?: { prompt?: string }) => void;
+          };
+          initCodeClient?: (config: {
+            client_id: string;
+            scope: string;
+            ux_mode: 'popup' | 'redirect';
+            access_type?: 'offline' | 'online';
+            prompt?: string;
+            callback: (resp: { code?: string; error?: string }) => void;
+          }) => {
+            requestCode: () => void;
           };
         };
       };
@@ -78,6 +89,14 @@ export function getCachedDriveToken(): string | null {
   }
 }
 
+export function getStoredRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(REFRESH_TOKEN_STORAGE_KEY)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
 export function wasDriveConnected(): boolean {
   try {
     return localStorage.getItem(DRIVE_CONNECTED_KEY) === '1';
@@ -86,11 +105,30 @@ export function wasDriveConnected(): boolean {
   }
 }
 
+function saveDriveSession(accessToken: string, expiresInSec: number, refreshToken?: string): void {
+  try {
+    localStorage.setItem(
+      TOKEN_STORAGE_KEY,
+      JSON.stringify({
+        accessToken,
+        expiresAt: Date.now() + expiresInSec * 1000,
+      } satisfies StoredToken)
+    );
+    localStorage.setItem(DRIVE_CONNECTED_KEY, '1');
+    if (refreshToken?.trim()) {
+      localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, refreshToken.trim());
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function clearDriveToken(explicitDisconnect = false): void {
   try {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     if (explicitDisconnect) {
+      localStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
       localStorage.removeItem(DRIVE_CONNECTED_KEY);
     }
   } catch {
@@ -98,13 +136,73 @@ export function clearDriveToken(explicitDisconnect = false): void {
   }
 }
 
-export function requestDriveToken(clientId: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const oauth2 = window.google?.accounts?.oauth2;
-    if (!oauth2) {
-      reject(new Error('Google Sign-In script is still loading. Please try again in a second.'));
-      return;
+async function isServerOAuthConfigured(): Promise<{ configured: boolean; hasServerRefreshToken: boolean }> {
+  try {
+    const res = await fetch('/api/drive-auth', { method: 'GET' });
+    if (!res.ok) return { configured: false, hasServerRefreshToken: false };
+    return (await res.json()) as { configured: boolean; hasServerRefreshToken: boolean };
+  } catch {
+    return { configured: false, hasServerRefreshToken: false };
+  }
+}
+
+export async function requestDriveToken(clientId: string): Promise<string> {
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google Sign-In script is still loading. Please try again in a second.');
+  }
+
+  // Prefer permanent offline OAuth code exchange when GOOGLE_CLIENT_SECRET is configured on server
+  const serverStatus = await isServerOAuthConfigured();
+  if (serverStatus.configured && oauth2.initCodeClient) {
+    const hasRefresh = Boolean(getStoredRefreshToken());
+    const code = await new Promise<string>((resolve, reject) => {
+      const codeClient = oauth2.initCodeClient!({
+        client_id: clientId,
+        scope: DRIVE_SCOPE,
+        ux_mode: 'popup',
+        access_type: 'offline',
+        prompt: hasRefresh ? '' : 'consent',
+        callback: (resp) => {
+          if (resp.error || !resp.code) {
+            reject(new Error(resp.error || 'Google Drive authorization was cancelled.'));
+            return;
+          }
+          resolve(resp.code);
+        },
+      });
+      codeClient.requestCode();
+    });
+
+    const exchangeRes = await fetch('/api/drive-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'exchange',
+        code,
+        clientId,
+        redirectUri: 'postmessage',
+      }),
+    });
+    const exchangeData = (await exchangeRes.json()) as {
+      accessToken?: string;
+      expiresIn?: number;
+      refreshToken?: string;
+      error?: string;
+    };
+    if (!exchangeRes.ok || !exchangeData.accessToken) {
+      throw new Error(exchangeData.error || 'Failed to complete Google Drive sign-in.');
     }
+    saveDriveSession(
+      exchangeData.accessToken,
+      exchangeData.expiresIn ?? 3600,
+      exchangeData.refreshToken
+    );
+    return exchangeData.accessToken;
+  }
+
+  // Fallback to browser-only GIS token client when server secret is not yet set
+  return new Promise((resolve, reject) => {
     const client = oauth2.initTokenClient({
       client_id: clientId,
       scope: DRIVE_SCOPE,
@@ -113,19 +211,7 @@ export function requestDriveToken(clientId: string): Promise<string> {
           reject(new Error(resp.error || 'Google Drive authorization was cancelled.'));
           return;
         }
-        const expiresInMs = (resp.expires_in ?? 3600) * 1000;
-        try {
-          localStorage.setItem(
-            TOKEN_STORAGE_KEY,
-            JSON.stringify({
-              accessToken: resp.access_token,
-              expiresAt: Date.now() + expiresInMs,
-            } satisfies StoredToken)
-          );
-          localStorage.setItem(DRIVE_CONNECTED_KEY, '1');
-        } catch {
-          // ignore
-        }
+        saveDriveSession(resp.access_token, resp.expires_in ?? 3600);
         resolve(resp.access_token);
       },
     });
@@ -133,49 +219,42 @@ export function requestDriveToken(clientId: string): Promise<string> {
   });
 }
 
-export async function trySilentDriveToken(clientId: string): Promise<string | null> {
+/**
+ * Silently refreshes an expired Google Drive access token using the backend
+ * /api/drive-auth refresh-token endpoint (pure fetch, no browser popups).
+ */
+export async function refreshDriveTokenSilently(clientId?: string): Promise<string | null> {
   const cached = getCachedDriveToken();
   if (cached) return cached;
-  if (!clientId) return null;
 
-  // Wait up to 2.5s for Google GIS script to finish loading on page boot
-  for (let i = 0; i < 10 && !window.google?.accounts?.oauth2; i++) {
-    await new Promise((r) => window.setTimeout(r, 250));
-  }
-  const oauth2 = window.google?.accounts?.oauth2;
-  if (!oauth2) return null;
+  const refreshToken = getStoredRefreshToken();
+  const cid = clientId?.trim() || getGoogleClientId();
 
-  return new Promise((resolve) => {
-    try {
-      const client = oauth2.initTokenClient({
-        client_id: clientId,
-        scope: DRIVE_SCOPE,
-        callback: (resp) => {
-          if (resp.error || !resp.access_token) {
-            resolve(null);
-            return;
-          }
-          const expiresInMs = (resp.expires_in ?? 3600) * 1000;
-          try {
-            localStorage.setItem(
-              TOKEN_STORAGE_KEY,
-              JSON.stringify({
-                accessToken: resp.access_token,
-                expiresAt: Date.now() + expiresInMs,
-              } satisfies StoredToken)
-            );
-            localStorage.setItem(DRIVE_CONNECTED_KEY, '1');
-          } catch {
-            // ignore
-          }
-          resolve(resp.access_token);
-        },
-      });
-      client.requestAccessToken({ prompt: 'none' });
-    } catch {
-      resolve(null);
+  try {
+    const res = await fetch('/api/drive-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'refresh',
+        refreshToken: refreshToken || undefined,
+        clientId: cid || undefined,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      accessToken?: string;
+      expiresIn?: number;
+      needsReauth?: boolean;
+      needsClientSecret?: boolean;
+    };
+    if (data.accessToken) {
+      saveDriveSession(data.accessToken, data.expiresIn ?? 3600);
+      return data.accessToken;
     }
-  });
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 async function driveFetch<T>(url: string, token: string, init?: RequestInit): Promise<T> {
