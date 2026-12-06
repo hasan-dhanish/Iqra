@@ -47,9 +47,7 @@ import {
   getGoogleClientId,
   listDriveFiles,
   requestDriveToken,
-  trySilentDriveToken,
   uploadToDrive,
-  wasDriveConnected,
   type DriveFileItem,
 } from '../lib/googleDrive';
 import { handleInlineMathKeyDown, isAutoMathEnabled, setAutoMathEnabled } from '../lib/mathEval';
@@ -1227,16 +1225,6 @@ export const ProjectPinboard: React.FC<ProjectPinboardProps> = ({ project }) => 
 
   const [importSource, setImportSource] = useState<'notebooks' | 'drive'>('notebooks');
   const [matrixDriveToken, setMatrixDriveToken] = useState<string | null>(() => getCachedDriveToken());
-
-  useEffect(() => {
-    if (matrixDriveToken) return;
-    const cid = getGoogleClientId();
-    if (cid && wasDriveConnected()) {
-      void trySilentDriveToken(cid).then((t) => {
-        if (t) setMatrixDriveToken(t);
-      });
-    }
-  }, [matrixDriveToken]);
   const [matrixDriveFiles, setMatrixDriveFiles] = useState<DriveFileItem[]>([]);
   const [matrixDriveLoading, setMatrixDriveLoading] = useState(false);
   const [selectedDriveIds, setSelectedDriveIds] = useState<Set<string>>(() => new Set());

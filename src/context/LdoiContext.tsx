@@ -184,7 +184,7 @@ export const LdoiProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [currentUser, setCurrentUser] = useState<{ email: string; name: MemberName } | null>(() => {
     if (syncMode === 'local') {
       try {
-        const raw = sessionStorage.getItem(SESSION_KEY);
+        const raw = localStorage.getItem(SESSION_KEY) ?? sessionStorage.getItem(SESSION_KEY);
         return raw ? JSON.parse(raw) : null;
       } catch {
         return null;
@@ -551,7 +551,7 @@ export const LdoiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return { error: 'Invalid email or password. Sign up first or use Quick Member Sign-In below.' };
       }
       const userObj = { email: found.email, name: found.memberName };
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
       setCurrentUser(userObj);
       return {};
     },
@@ -588,7 +588,7 @@ export const LdoiProvider: React.FC<{ children: React.ReactNode }> = ({ children
       accounts.push({ email: cleanEmail, password, memberName });
       localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
       const userObj = { email: cleanEmail, name: memberName };
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
       setCurrentUser(userObj);
       return {};
     },
@@ -597,7 +597,7 @@ export const LdoiProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const quickLocalSignIn = useCallback((memberName: MemberName) => {
     const userObj = { email: `${memberName.toLowerCase()}@ldoi.local`, name: memberName };
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(userObj));
     setCurrentUser(userObj);
   }, []);
 
@@ -605,6 +605,7 @@ export const LdoiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (syncMode === 'supabase' && supabase) {
       await supabase.auth.signOut();
     } else {
+      localStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(SESSION_KEY);
       setCurrentUser(null);
     }
